@@ -1,0 +1,66 @@
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2017-latest
+    platform: linux/amd64
+    container_name: mssql_db_3387
+    environment:
+      SA_PASSWORD: "StrongPassword123!"
+      ACCEPT_EULA: "Y"
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+      - ./db:/docker-entrypoint-initdb.d
+    command: |
+      bash -c "
+      /opt/mssql/bin/sqlservr &
+      for i in {1..60}; do
+        # Use sqlcmd to check readiness with the initial password
+        /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P 'StrongPassword123!' -Q 'SELECT 1' > /dev/null 2>&1
+        if [ $$? -eq 0 ]; then
+          echo 'SQL Server is ready, forcing requested password u123456...'
+          # Disable policy and set the user requested password
+          /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P 'StrongPassword123!' -Q \"ALTER LOGIN sa WITH PASSWORD = 'u123456', CHECK_POLICY = OFF;\"
+          # Initialize the specific database using the now-active u123456 password
+          /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P 'u123456' -d master -i /docker-entrypoint-initdb.d/init.sql
+          break
+        fi
+        echo 'Waiting for SQL Server 2016...'
+        sleep 2
+      done;
+      wait
+      "
+
+    healthcheck:
+      test: ["CMD", "/opt/mssql-tools/bin/sqlcmd", "-S", "localhost", "-U", "sa", "-P", "u123456", "-Q", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: backend_3387
+    restart: on-failure
+    ports:
+      - "8387:8080"
+    environment:
+      - DB_PASSWORD=u123456
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend_3387
+    ports:
+      - "3387:80"
+    depends_on:
+      - backend
+
+volumes:
+  mssql_data:

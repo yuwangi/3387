@@ -1,0 +1,15 @@
+CREATE DATABASE LESCMP;
+GO
+
+USE LESCMP;
+GO
+
+CREATE TABLE users (
+    id INT IDENTITY(1,1) PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password VARCHAR(100) NOT NULL
+);
+GO
+
+INSERT INTO users (username, password) VALUES ('admin', '123456');
+GO
